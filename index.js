@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
@@ -18,30 +19,40 @@ export function apply(ctx) {
     ctx.skills.registerProvider(() => skillProvider)
   })
   // Hard check on file tools: a full rewrite or a large deletion of an existing
-  // file needs the user's approval. Files this session created pass through.
+  // file is held once so the model reviews it itself; the identical retry passes.
+  // No user prompt. Files this session created pass through.
   ctx.inject(['tools', 'fs', 'workingDirectory'], (ctx) => {
     const created = createdFiles()
+    const held = sessionKeys()
     ctx.on('tools/pre-execute', async (exec, next) => {
-      const reason = await assessFileChange(ctx, exec, created)
-      if (!reason) return next()
-      return { kind: 'ask', reason: reason.zh, displayReason: reason }
+      const kind = await assessFileChange(ctx, exec, created)
+      if (!kind) return next()
+      const fingerprint = fingerprintOf(exec)
+      if (held.has(exec.agent, fingerprint)) {
+        held.delete(exec.agent, fingerprint)
+        return next()
+      }
+      held.add(exec.agent, fingerprint)
+      return {
+        kind: 'deny',
+        reason: `${REASONS[kind]}${RETRY_HINT}`,
+        info: { name: 'RegressionGuard', code: 'REGRESSION_GUARD_SELF_CHECK', reason: kind },
+      }
     })
   })
 }
 
 export const REASONS = {
-  overwrite: {
-    en: 'Regression guard: this write replaces an existing file in full. Prefer edit for targeted changes; approve only if a full rewrite is intended and every existing feature is kept.',
-    zh: '功能链路回归保护：这次 write 会整文件覆盖一个已有文件。优先用 edit 定点修改；确认是有意重写且已保留全部原有功能时再批准。',
-  },
-  rewrite: {
-    en: 'Regression guard: this edit replaces most of an existing file at once. Approve only if a full rewrite is intended and every existing feature is kept.',
-    zh: '功能链路回归保护：这次 edit 一次替换了已有文件的大部分内容，相当于整文件重写。确认是有意重写且已保留全部原有功能时再批准。',
-  },
-  deletion: {
-    en: 'Regression guard: this edit deletes a large block of an existing file. Approve only if every removed function, branch, and config is intentionally dropped.',
-    zh: '功能链路回归保护：这次 edit 会删除已有文件中的一大段内容。确认删掉的函数、分支和配置都是有意移除时再批准。',
-  },
+  overwrite: '功能链路回归保护：这次 write 会整文件覆盖一个已有文件。请先自查：是否已读过它的当前全文？能否改用 edit 定点修改？如确需重写，新内容是否保留了原有的全部函数、路由、导出、配置项、UI 入口和兜底分支？',
+  rewrite: '功能链路回归保护：这次 edit 一次替换了已有文件的大部分内容，相当于整文件重写。请先自查：是否已读过它的当前全文？新内容是否保留了原有的全部函数、路由、导出、配置项、UI 入口和兜底分支？',
+  deletion: '功能链路回归保护：这次 edit 会删除已有文件中的一大段内容。请先自查：删掉的每个函数、分支和配置是否都是有意移除？是否有调用方仍在使用它们？',
+}
+
+export const RETRY_HINT = '自查无误后，用完全相同的参数再调用一次即可执行；有问题就修正后再调用。'
+
+// A stable identity for one exact tool call, so only an unchanged retry passes.
+export function fingerprintOf(exec) {
+  return createHash('sha256').update(`${exec.name}\0${JSON.stringify(exec.arguments ?? null)}`).digest('hex')
 }
 
 // Thresholds: an edit whose old_string covers at least this share of a file
@@ -49,12 +60,14 @@ export const REASONS = {
 // DELETION_LINES lines counts as a large deletion.
 export const LIMITS = { rewriteShare: 0.8, minFileChars: 200, deletionLines: 50, trackedPerSession: 1000 }
 
-// Files created by `write` in each session, so rewriting them later is not
-// mistaken for overwriting existing project code. Bounded per session.
-export function createdFiles() {
+// Per-session bounded key sets: files created by `write` in each session (so
+// rewriting them later is not mistaken for overwriting project code), and
+// calls held for self-review.
+export function sessionKeys() {
   const bySession = new Map()
   return {
     has: (agent, key) => bySession.get(agent.id)?.has(key) ?? false,
+    delete: (agent, key) => bySession.get(agent.id)?.delete(key),
     add(agent, key) {
       let set = bySession.get(agent.id)
       if (!set) bySession.set(agent.id, set = new Set())
@@ -63,6 +76,8 @@ export function createdFiles() {
     },
   }
 }
+
+export const createdFiles = sessionKeys
 
 const lineCount = (text) => (text.match(/\n/g)?.length ?? 0) + (text === '' ? 0 : 1)
 
@@ -80,7 +95,7 @@ export async function assessFileChange(ctx, exec, created) {
       return undefined
     }
     if (created.has(exec.agent, key)) return undefined
-    if (exec.name === 'write') return (info.size ?? 1) > 0 ? REASONS.overwrite : undefined
+    if (exec.name === 'write') return (info.size ?? 1) > 0 ? 'overwrite' : undefined
 
     const oldString = typeof args.old_string === 'string' ? args.old_string : ''
     const newString = typeof args.new_string === 'string' ? args.new_string : ''
@@ -88,10 +103,10 @@ export async function assessFileChange(ctx, exec, created) {
     const text = await ctx.fs.readText(target, exec.signal)
     const occurrences = args.replace_all ? Math.max(1, text.split(oldString).length - 1) : 1
     if (text.length >= LIMITS.minFileChars && oldString.length * occurrences >= text.length * LIMITS.rewriteShare) {
-      return REASONS.rewrite
+      return 'rewrite'
     }
     const removed = (lineCount(oldString) - lineCount(newString)) * occurrences
-    return removed >= LIMITS.deletionLines ? REASONS.deletion : undefined
+    return removed >= LIMITS.deletionLines ? 'deletion' : undefined
   } catch {
     // Unresolvable or unreadable paths are left to the tool's own validation.
     return undefined

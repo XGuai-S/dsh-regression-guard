@@ -1,6 +1,6 @@
 // Self-check before publishing: node scripts/check.mjs
 import { readFileSync } from 'node:fs'
-import { RULES, REASONS, apply, readSkill, assessFileChange, createdFiles } from '../index.js'
+import { RULES, REASONS, RETRY_HINT, apply, readSkill, assessFileChange, createdFiles } from '../index.js'
 
 const failures = []
 const check = (ok, message) => { if (!ok) failures.push(message) }
@@ -61,8 +61,10 @@ if (pre.length === 1) {
   const lines = (from, to) => big.split('\n').slice(from, to).join('\n')
   const decide = async (agent, name, args) => {
     const d = await pre[0].fn({ name, arguments: args, agent }, async () => ({ kind: 'allow' }))
-    if (d.kind !== 'ask') return 'allow'
-    return Object.entries(REASONS).find(([, r]) => r === d.displayReason)?.[0] ?? 'ask?'
+    if (d.kind === 'allow') return 'allow'
+    const kind = d.info?.reason
+    const wellFormed = d.kind === 'deny' && d.info?.code === 'REGRESSION_GUARD_SELF_CHECK' && d.reason === REASONS[kind] + RETRY_HINT
+    return wellFormed ? kind : `malformed ${d.kind}`
   }
   const cases = [
     [s1, 'write', { file_path: 'a.js', content: 'x' }, 'overwrite', 'relative existing file'],
@@ -80,6 +82,13 @@ if (pre.length === 1) {
     const got = await decide(agent, name, args)
     check(got === expected, `file guard (${label}): expected ${expected}, got ${got}`)
   }
+  // Self-check flow: an identical retry passes once; a changed call is held again.
+  const retryArgs = { file_path: 'big.js', old_string: lines(100, 170), new_string: '' }
+  check(await decide(s1, 'edit', retryArgs) === 'deletion', 'self-check: first call must be held')
+  check(await decide(s1, 'edit', retryArgs) === 'allow', 'self-check: identical retry must pass')
+  check(await decide(s1, 'edit', retryArgs) === 'deletion', 'self-check: a later repeat must be held again')
+  check(await decide(s1, 'edit', { ...retryArgs, new_string: 'x' }) === 'deletion', 'self-check: changed arguments must be held')
+  check(await decide(s2, 'edit', retryArgs) === 'deletion', 'self-check: another session must not reuse the hold')
   // new.js now exists on disk: its creator may rewrite it, another session may not.
   files.set('C:\\proj\\new.js', 'created in session s1\n')
   check(await decide(s1, 'write', { file_path: 'new.js', content: 'y' }) === 'allow', 'file guard: creator session should rewrite its own file freely')
