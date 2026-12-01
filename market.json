@@ -38,6 +38,15 @@
                                      },
                         "versions":  [
                                          {
+                                             "version":  "1.0.1",
+                                             "publishTimestamp":  1796124778,
+                                             "source":  {
+                                                            "type":  "git",
+                                                            "url":  "https://github.com/XGuai-S/dsh-regression-guard",
+                                                            "commit":  "a3b05c147e4f2561832517fe17e8f3fef9d904a7"
+                                                        }
+                                         },
+                                         {
                                              "version":  "1.0.0",
                                              "publishTimestamp":  1796123739,
                                              "source":  {
