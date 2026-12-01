@@ -1,6 +1,6 @@
 // Self-check before publishing: node scripts/check.mjs
 import { readFileSync } from 'node:fs'
-import { RULES, apply, readSkill } from '../index.js'
+import { RULES, apply, readSkill, isExistingFileOverwrite } from '../index.js'
 
 const failures = []
 const check = (ok, message) => { if (!ok) failures.push(message) }
@@ -26,16 +26,47 @@ for (const section of ['## 风险等级', '## 八维审查', '## 按需执行', 
 // Plugin registration against a fake context
 const sections = []
 const providers = []
-apply({
+const listeners = []
+const files = new Map([['C:\\proj\\a.js', 10], ['C:\\proj\\empty.txt', 0]])
+const fakeCtx = {
   systemPrompt: { section: (s) => sections.push(s) },
-  inject: (deps, fn) => fn({ skills: { registerProvider: (p) => providers.push(p()) } }),
-})
+  skills: { registerProvider: (p) => providers.push(p()) },
+  on: (name, fn) => listeners.push({ name, fn }),
+  workingDirectory: { ensure: async () => 'C:\\proj' },
+  fs: {
+    resolve: async (path, { cwd }) => ({ displayPath: /^[A-Z]:\\/.test(path) ? path : `${cwd}\\${path}` }),
+    stat: async (t) => files.has(t.displayPath) ? { type: 'file', size: files.get(t.displayPath) } : undefined,
+  },
+}
+apply({ ...fakeCtx, inject: (deps, fn) => fn(fakeCtx) })
 check(sections.length === 1 && sections[0].text === RULES && sections[0].name === 'local:regression-guard', 'system prompt section not registered correctly')
 check(providers.length === 1, 'skill provider not registered')
 if (providers.length === 1) {
   const [candidate] = await providers[0].list()
   const loaded = await providers[0].get(candidate)
   check(loaded.content === skill.body, 'provider.get() returned unexpected content')
+}
+
+// Overwrite guard
+const pre = listeners.filter((l) => l.name === 'tools/pre-execute')
+check(pre.length === 1, 'tools/pre-execute listener not registered')
+if (pre.length === 1) {
+  const agent = { id: 's1' }
+  const decide = (name, args) => pre[0].fn({ name, arguments: args, agent }, async () => ({ kind: 'allow' }))
+  const cases = [
+    ['write', { file_path: 'a.js', content: 'x' }, 'ask', 'relative existing file'],
+    ['write', { file_path: 'C:\\proj\\a.js', content: 'x' }, 'ask', 'absolute existing file'],
+    ['write', { file_path: 'new.js', content: 'x' }, 'allow', 'new file'],
+    ['write', { file_path: 'empty.txt', content: 'x' }, 'allow', 'empty existing file'],
+    ['edit', { file_path: 'a.js', old_string: 'a', new_string: 'b' }, 'allow', 'edit tool'],
+    ['write', {}, 'allow', 'missing file_path'],
+  ]
+  for (const [name, args, expected, label] of cases) {
+    const decision = await decide(name, args)
+    check(decision.kind === expected, `overwrite guard (${label}): expected ${expected}, got ${decision.kind}`)
+  }
+  const broken = await isExistingFileOverwrite({ ...fakeCtx, fs: { resolve: async () => { throw new Error('x') } } }, { name: 'write', arguments: { file_path: 'a.js' }, agent })
+  check(broken === false, 'overwrite guard must pass through when the path cannot be resolved')
 }
 
 // Package and market index

@@ -17,6 +17,38 @@ export function apply(ctx) {
   ctx.inject(['skills'], (ctx) => {
     ctx.skills.registerProvider(() => skillProvider)
   })
+  // Hard check: overwriting an existing non-empty file with the `write` tool
+  // needs the user's approval. New files and edit-based changes pass through.
+  ctx.inject(['tools', 'fs', 'workingDirectory'], (ctx) => {
+    ctx.on('tools/pre-execute', async (exec, next) => {
+      if (!(await isExistingFileOverwrite(ctx, exec))) return next()
+      return {
+        kind: 'ask',
+        reason: OVERWRITE_REASON.zh,
+        displayReason: OVERWRITE_REASON,
+      }
+    })
+  })
+}
+
+export const OVERWRITE_REASON = {
+  en: 'Regression guard: this write replaces an existing file in full. Prefer edit for targeted changes; approve only if a full rewrite is intended and every existing feature is kept.',
+  zh: '功能链路回归保护：这次 write 会整文件覆盖一个已有文件。优先用 edit 定点修改；确认是有意重写且已保留全部原有功能时再批准。',
+}
+
+export async function isExistingFileOverwrite(ctx, exec) {
+  if (exec.name !== 'write' || !exec.agent) return false
+  const path = exec.arguments?.file_path
+  if (typeof path !== 'string' || path === '') return false
+  try {
+    const cwd = await ctx.workingDirectory.ensure(exec.agent, exec.signal)
+    const target = await ctx.fs.resolve(path, { cwd, signal: exec.signal })
+    const info = await ctx.fs.stat(target, exec.signal)
+    return info?.type === 'file' && (info.size ?? 1) > 0
+  } catch {
+    // Unresolvable paths are left to the write tool's own validation.
+    return false
+  }
 }
 
 const SKILL_URL = new URL('./skills/engineering-change-review/SKILL.md', import.meta.url)
