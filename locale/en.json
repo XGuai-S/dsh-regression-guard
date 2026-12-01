@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Regression guard",
+    "description": "Adds a global system-prompt section to every session: read files before editing, avoid whole-file rewrites, record a Git baseline, review the diff for unexpected deletions, and run existing tests so earlier features are not lost."
+  }
+}

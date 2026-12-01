@@ -1,0 +1,19 @@
+{
+  "name": "dsh-regression-guard",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Prevents lost features: adds global functional-chain regression rules to every DSH session and bundles the engineering-change-review skill.",
+  "license": "MIT",
+  "author": "XGuai-S",
+  "homepage": "https://github.com/XGuai-S/dsh-regression-guard",
+  "repository": { "type": "git", "url": "git+https://github.com/XGuai-S/dsh-regression-guard.git" },
+  "keywords": ["dsh", "deepseek-harness", "regression", "code-review", "skill"],
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["index.js", "cordis.patch.yml", "locale/*.json", "icon.svg", "skills", "README.md", "LICENSE"],
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

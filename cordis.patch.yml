@@ -1,0 +1,4 @@
+- insert:
+    - id: regression-guard
+      name: 'dsh-regression-guard'
+      config: {}
