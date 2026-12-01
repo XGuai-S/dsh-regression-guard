@@ -1,6 +1,6 @@
 // Self-check before publishing: node scripts/check.mjs
 import { readFileSync } from 'node:fs'
-import { RULES, apply, readSkill, isExistingFileOverwrite } from '../index.js'
+import { RULES, REASONS, apply, readSkill, assessFileChange, createdFiles } from '../index.js'
 
 const failures = []
 const check = (ok, message) => { if (!ok) failures.push(message) }
@@ -8,7 +8,7 @@ const readJson = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url
 
 // Rules text
 check(RULES.startsWith('## 功能链路回归保护'), 'rules.md must start with the section heading')
-for (const phrase of ['局部改动只回归自身链路', '调用方', '缺陷回归', 'git status', 'git diff', '临时目录', '先运行与改动相关的测试', '未验证']) {
+for (const phrase of ['局部改动只回归自身链路', '调用方', '缺陷回归', 'git status', 'git diff', '临时目录', '对比完删除备份', '整个任务改完后', '只需做第 1、2 条', '未验证']) {
   check(RULES.includes(phrase), `rules.md is missing "${phrase}"`)
 }
 
@@ -27,15 +27,20 @@ for (const section of ['## 风险等级', '## 八维审查', '## 按需执行', 
 const sections = []
 const providers = []
 const listeners = []
-const files = new Map([['C:\\proj\\a.js', 10], ['C:\\proj\\empty.txt', 0]])
+const big = Array.from({ length: 300 }, (_, i) => `line ${i}`).join('\n') + '\n'
+const files = new Map([['C:\\proj\\a.js', 'const a = 1\n'], ['C:\\proj\\empty.txt', ''], ['C:\\proj\\big.js', big]])
 const fakeCtx = {
   systemPrompt: { section: (s) => sections.push(s) },
   skills: { registerProvider: (p) => providers.push(p()) },
   on: (name, fn) => listeners.push({ name, fn }),
   workingDirectory: { ensure: async () => 'C:\\proj' },
   fs: {
-    resolve: async (path, { cwd }) => ({ displayPath: /^[A-Z]:\\/.test(path) ? path : `${cwd}\\${path}` }),
-    stat: async (t) => files.has(t.displayPath) ? { type: 'file', size: files.get(t.displayPath) } : undefined,
+    resolve: async (path, { cwd }) => {
+      const full = /^[A-Z]:\\/.test(path) ? path : `${cwd}\\${path}`
+      return { targetKey: full.toLowerCase(), displayPath: full }
+    },
+    stat: async (t) => files.has(t.displayPath) ? { type: 'file', size: files.get(t.displayPath).length } : undefined,
+    readText: async (t) => files.get(t.displayPath),
   },
 }
 apply({ ...fakeCtx, inject: (deps, fn) => fn(fakeCtx) })
@@ -47,26 +52,40 @@ if (providers.length === 1) {
   check(loaded.content === skill.body, 'provider.get() returned unexpected content')
 }
 
-// Overwrite guard
+// File-change guard
 const pre = listeners.filter((l) => l.name === 'tools/pre-execute')
 check(pre.length === 1, 'tools/pre-execute listener not registered')
 if (pre.length === 1) {
-  const agent = { id: 's1' }
-  const decide = (name, args) => pre[0].fn({ name, arguments: args, agent }, async () => ({ kind: 'allow' }))
-  const cases = [
-    ['write', { file_path: 'a.js', content: 'x' }, 'ask', 'relative existing file'],
-    ['write', { file_path: 'C:\\proj\\a.js', content: 'x' }, 'ask', 'absolute existing file'],
-    ['write', { file_path: 'new.js', content: 'x' }, 'allow', 'new file'],
-    ['write', { file_path: 'empty.txt', content: 'x' }, 'allow', 'empty existing file'],
-    ['edit', { file_path: 'a.js', old_string: 'a', new_string: 'b' }, 'allow', 'edit tool'],
-    ['write', {}, 'allow', 'missing file_path'],
-  ]
-  for (const [name, args, expected, label] of cases) {
-    const decision = await decide(name, args)
-    check(decision.kind === expected, `overwrite guard (${label}): expected ${expected}, got ${decision.kind}`)
+  const s1 = { id: 's1' }
+  const s2 = { id: 's2' }
+  const lines = (from, to) => big.split('\n').slice(from, to).join('\n')
+  const decide = async (agent, name, args) => {
+    const d = await pre[0].fn({ name, arguments: args, agent }, async () => ({ kind: 'allow' }))
+    if (d.kind !== 'ask') return 'allow'
+    return Object.entries(REASONS).find(([, r]) => r === d.displayReason)?.[0] ?? 'ask?'
   }
-  const broken = await isExistingFileOverwrite({ ...fakeCtx, fs: { resolve: async () => { throw new Error('x') } } }, { name: 'write', arguments: { file_path: 'a.js' }, agent })
-  check(broken === false, 'overwrite guard must pass through when the path cannot be resolved')
+  const cases = [
+    [s1, 'write', { file_path: 'a.js', content: 'x' }, 'overwrite', 'relative existing file'],
+    [s1, 'write', { file_path: 'C:\\proj\\a.js', content: 'x' }, 'overwrite', 'absolute existing file'],
+    [s1, 'write', { file_path: 'new.js', content: 'x' }, 'allow', 'new file'],
+    [s1, 'write', { file_path: 'empty.txt', content: 'x' }, 'allow', 'empty existing file'],
+    [s1, 'write', {}, 'allow', 'missing file_path'],
+    [s1, 'edit', { file_path: 'a.js', old_string: '1', new_string: '2' }, 'allow', 'small edit'],
+    [s1, 'edit', { file_path: 'big.js', old_string: big.trim(), new_string: big.trim() + ' changed' }, 'rewrite', 'edit replacing whole file'],
+    [s1, 'edit', { file_path: 'big.js', old_string: lines(10, 70), new_string: '' }, 'deletion', 'edit deleting 60 lines'],
+    [s1, 'edit', { file_path: 'big.js', old_string: lines(10, 20), new_string: '' }, 'allow', 'edit deleting 10 lines'],
+    [s1, 'edit', { file_path: 'big.js', old_string: 'line', new_string: 'row', replace_all: true }, 'allow', 'replace_all rename'],
+  ]
+  for (const [agent, name, args, expected, label] of cases) {
+    const got = await decide(agent, name, args)
+    check(got === expected, `file guard (${label}): expected ${expected}, got ${got}`)
+  }
+  // new.js now exists on disk: its creator may rewrite it, another session may not.
+  files.set('C:\\proj\\new.js', 'created in session s1\n')
+  check(await decide(s1, 'write', { file_path: 'new.js', content: 'y' }) === 'allow', 'file guard: creator session should rewrite its own file freely')
+  check(await decide(s2, 'write', { file_path: 'new.js', content: 'y' }) === 'overwrite', 'file guard: other sessions must still be asked')
+  const broken = await assessFileChange({ ...fakeCtx, fs: { resolve: async () => { throw new Error('x') } } }, { name: 'write', arguments: { file_path: 'a.js' }, agent: s1 }, createdFiles())
+  check(broken === undefined, 'file guard must pass through when the path cannot be resolved')
 }
 
 // Package and market index
