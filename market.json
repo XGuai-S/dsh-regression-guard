@@ -1,0 +1,52 @@
+{
+    "format":  1,
+    "title":  {
+                  "en":  "XGuai-S DSH plugins",
+                  "zh":  "XGuai-S 的 DSH 插件"
+              },
+    "description":  {
+                        "en":  "Plugins for DeepSeek Harness by XGuai-S.",
+                        "zh":  "XGuai-S 发布的 DeepSeek Harness 插件。"
+                    },
+    "plugins":  [
+                    {
+                        "name":  "dsh-regression-guard",
+                        "title":  {
+                                      "en":  "Regression guard",
+                                      "zh":  "功能链路回归保护"
+                                  },
+                        "description":  {
+                                            "en":  "Prevents lost features: adds global functional-chain regression rules to every session and bundles the engineering-change-review skill.",
+                                            "zh":  "防止修改项目时丢失已有功能：为所有会话加入功能链路回归保护规则，并内置通用工程变更评审 Skill。"
+                                        },
+                        "icon":  "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij4KICA8cmVjdCB3aWR0aD0iNjQiIGhlaWdodD0iNjQiIHJ4PSIxNCIgZmlsbD0iIzFmNmZlYiIvPgogIDxwYXRoIGQ9Ik0zMiAxMCBMNTAgMTcgVjMxIEM1MCA0MiA0MiA1MCAzMiA1NCBDMjIgNTAgMTQgNDIgMTQgMzEgVjE3IFoiIGZpbGw9IiNmZmZmZmYiLz4KICA8cGF0aCBkPSJNMjMgMzIgTDI5LjUgMzguNSBMNDIgMjYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzFmNmZlYiIgc3Ryb2tlLXdpZHRoPSI1IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KPC9zdmc+Cg==",
+                        "author":  "XGuai-S",
+                        "homepage":  "https://github.com/XGuai-S/dsh-regression-guard",
+                        "repository":  {
+                                           "url":  "https://github.com/XGuai-S/dsh-regression-guard"
+                                       },
+                        "metadata":  {
+                                         "keywords":  [
+                                                          "regression",
+                                                          "回归",
+                                                          "功能丢失",
+                                                          "code review",
+                                                          "代码审查",
+                                                          "skill",
+                                                          "变更评审"
+                                                      ]
+                                     },
+                        "versions":  [
+                                         {
+                                             "version":  "1.0.0",
+                                             "publishTimestamp":  1796123739,
+                                             "source":  {
+                                                            "type":  "git",
+                                                            "url":  "https://github.com/XGuai-S/dsh-regression-guard",
+                                                            "commit":  "2504381d0aee20deb2be9fce94ffbb3601ea95d7"
+                                                        }
+                                         }
+                                     ]
+                    }
+                ]
+}
