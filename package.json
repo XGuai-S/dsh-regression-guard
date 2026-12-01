@@ -1,6 +1,6 @@
 {
   "name": "dsh-regression-guard",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "description": "Prevents lost features: adds global functional-chain regression rules to every DSH session and bundles the engineering-change-review skill.",
