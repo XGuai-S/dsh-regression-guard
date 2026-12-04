@@ -23,7 +23,9 @@ check(skill.body.includes(RULES), 'skill body must include rules.md')
 for (const section of ['## 风险等级', '## 八维审查', '## 按需执行', '## 汇报格式']) {
   check(skill.body.includes(section), `skill body is missing "${section}"`)
 }
-check(skill.body.includes('改动少于 20 行'), 'skill must grade review by change size')
+check(skill.body.includes('## 八维审查（按影响范围分级）'), 'skill must grade review by impact scope')
+check(skill.body.includes('判断依据是改动影响范围，不是行数'), 'skill must explicitly reject line-count grading')
+check(skill.body.includes('公共代码、核心链路或新功能'), 'skill must cover all eight dimensions for shared/core/new work')
 check(skill.body.includes('默认不做，仅用户明确要求时'), 'skill must default optional sections to off')
 check(skill.body.includes('只写三行'), 'skill report format must be shortened to three lines')
 
