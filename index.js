@@ -29,8 +29,9 @@ export function apply(ctx) {
       if (!kind) return next()
       const fingerprint = fingerprintOf(exec)
       if (held.has(exec.agent, fingerprint)) {
-        held.delete(exec.agent, fingerprint)
-        return next()
+        const decision = await next()
+        if (decision.kind === 'allow') held.delete(exec.agent, fingerprint)
+        return decision
       }
       held.add(exec.agent, fingerprint)
       return {
@@ -42,11 +43,9 @@ export function apply(ctx) {
   })
 }
 
-export const REASONS = {
-  overwrite: '功能链路回归保护：这次 write 会整文件覆盖一个已有文件。请先自查：是否已读过它的当前全文？能否改用 edit 定点修改？如确需重写，新内容是否保留了原有的全部函数、路由、导出、配置项、UI 入口和兜底分支？',
-  rewrite: '功能链路回归保护：这次 edit 一次替换了已有文件的大部分内容，相当于整文件重写。请先自查：是否已读过它的当前全文？新内容是否保留了原有的全部函数、路由、导出、配置项、UI 入口和兜底分支？',
-  deletion: '功能链路回归保护：这次 edit 会删除已有文件中的一大段内容。请先自查：删掉的每个函数、分支和配置是否都是有意移除？是否有调用方仍在使用它们？',
-}
+// One shared self-review prompt; the kind only tags which condition fired.
+const SELF_CHECK = '功能链路回归保护：这次改动会整体覆盖已有文件，或一次删除大段内容。请先自查：是否已读过它的当前全文？新内容是否保留原有的全部函数、路由、导出、配置项、UI 入口和兜底分支？删掉的部分是否都有意移除、且没有调用方仍在使用？'
+export const REASONS = { overwrite: SELF_CHECK, rewrite: SELF_CHECK, deletion: SELF_CHECK }
 
 export const RETRY_HINT = '自查无误后，用完全相同的参数再调用一次即可执行；有问题就修正后再调用。'
 
@@ -85,10 +84,12 @@ export async function assessFileChange(ctx, exec, created) {
   if ((exec.name !== 'write' && exec.name !== 'edit') || !exec.agent) return undefined
   const args = exec.arguments ?? {}
   if (typeof args.file_path !== 'string' || args.file_path === '') return undefined
+  let stage = 'resolve'
   try {
     const cwd = await ctx.workingDirectory.ensure(exec.agent, exec.signal)
     const target = await ctx.fs.resolve(args.file_path, { cwd, signal: exec.signal })
     const key = target.targetKey ?? target.displayPath
+    stage = 'stat'
     const info = await ctx.fs.stat(target, exec.signal)
     if (info?.type !== 'file') {
       if (!info && exec.name === 'write') created.add(exec.agent, key)
@@ -100,16 +101,22 @@ export async function assessFileChange(ctx, exec, created) {
     const oldString = typeof args.old_string === 'string' ? args.old_string : ''
     const newString = typeof args.new_string === 'string' ? args.new_string : ''
     if (oldString === '') return undefined
+    stage = 'read'
     const text = await ctx.fs.readText(target, exec.signal)
+    // A short old_string replaced globally is a rename, not a rewrite.
+    // Require the search text itself to be long enough, so "x" -> "y" globally
+    // is not mistaken for a whole-file rewrite.
     const occurrences = args.replace_all ? Math.max(1, text.split(oldString).length - 1) : 1
-    if (text.length >= LIMITS.minFileChars && oldString.length * occurrences >= text.length * LIMITS.rewriteShare) {
+    if (oldString.length >= LIMITS.minFileChars && text.length >= LIMITS.minFileChars && oldString.length * occurrences >= text.length * LIMITS.rewriteShare) {
       return 'rewrite'
     }
     const removed = (lineCount(oldString) - lineCount(newString)) * occurrences
     return removed >= LIMITS.deletionLines ? 'deletion' : undefined
-  } catch {
-    // Unresolvable or unreadable paths are left to the tool's own validation.
-    return undefined
+  } catch (error) {
+    // Path resolution may fail for invalid paths; let the tool validate those.
+    if (stage === 'resolve') return undefined
+    // A real I/O failure must surface, not silently bypass the guard.
+    throw new Error(`Regression guard: cannot inspect ${stage} for ${exec.name}`, { cause: error })
   }
 }
 

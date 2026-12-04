@@ -9,7 +9,7 @@ const readJson = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url
 // Rules text: concise, but every core action preserved.
 check(RULES.startsWith('## 功能链路回归保护'), 'rules.md must start with the section heading')
 check(RULES.length < 600, `rules.md should stay under 600 chars (got ${RULES.length})`)
-for (const phrase of ['局部改动只回归自身链路', '调用方', 'FEATURES.md', '默认不做', 'git log', 'git status', 'git diff', '临时目录', '.regression-backup/', '对比完删除备份', '全量测试留给', '只做第 1、2 条', '未验证', '不得声称完成']) {
+for (const phrase of ['局部改动只回归自身链路', '调用方', 'FEATURES.md', '默认不做', 'git log', 'git status', 'git diff', '临时目录', '.regression-backup/', '对比完删除备份', '需解除 P0/P1 阻塞时做', '只做第 1 条', '未验证', '不得声称完成']) {
   check(RULES.includes(phrase), `rules.md is missing "${phrase}"`)
 }
 
@@ -82,7 +82,8 @@ if (pre.length === 1) {
     [s1, 'edit', { file_path: 'big.js', old_string: big.trim(), new_string: big.trim() + ' changed' }, 'rewrite', 'edit replacing whole file'],
     [s1, 'edit', { file_path: 'big.js', old_string: lines(10, 70), new_string: '' }, 'deletion', 'edit deleting 60 lines'],
     [s1, 'edit', { file_path: 'big.js', old_string: lines(10, 20), new_string: '' }, 'allow', 'edit deleting 10 lines'],
-    [s1, 'edit', { file_path: 'big.js', old_string: 'line', new_string: 'row', replace_all: true }, 'allow', 'replace_all rename'],
+    [s1, 'edit', { file_path: 'big.js', old_string: 'line', new_string: 'row', replace_all: true }, 'allow', 'short replace_all must not be treated as rewrite'],
+    [s1, 'edit', { file_path: 'big.js', old_string: 'line 1\nline 2', new_string: 'x', replace_all: true }, 'allow', 'short repeated search must not be treated as rewrite'],
   ]
   for (const [agent, name, args, expected, label] of cases) {
     const got = await decide(agent, name, args)
@@ -101,6 +102,12 @@ if (pre.length === 1) {
   check(await decide(s2, 'write', { file_path: 'new.js', content: 'y' }) === 'overwrite', 'file guard: other sessions must still be asked')
   const broken = await assessFileChange({ ...fakeCtx, fs: { resolve: async () => { throw new Error('x') } } }, { name: 'write', arguments: { file_path: 'a.js' }, agent: s1 }, createdFiles())
   check(broken === undefined, 'file guard must pass through when the path cannot be resolved')
+  // A real I/O failure (stat/read) must surface, not silently bypass the guard.
+  let ioError = false
+  try {
+    await assessFileChange({ ...fakeCtx, fs: { ...fakeCtx.fs, stat: async () => { throw new Error('EIO') } } }, { name: 'write', arguments: { file_path: 'a.js' }, agent: s1 }, createdFiles())
+  } catch { ioError = true }
+  check(ioError, 'file guard must surface a real I/O error')
 }
 
 // Package and market index
