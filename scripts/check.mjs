@@ -6,9 +6,10 @@ const failures = []
 const check = (ok, message) => { if (!ok) failures.push(message) }
 const readJson = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'))
 
-// Rules text
+// Rules text: concise, but every core action preserved.
 check(RULES.startsWith('## 功能链路回归保护'), 'rules.md must start with the section heading')
-for (const phrase of ['局部改动只回归自身链路', '调用方', '缺陷回归', 'git status', 'git diff', '临时目录', '对比完删除备份', '整个任务改完后', '只需做第 1、2 条', '未验证']) {
+check(RULES.length < 600, `rules.md should stay under 600 chars (got ${RULES.length})`)
+for (const phrase of ['局部改动只回归自身链路', '调用方', 'FEATURES.md', '默认不做', 'git log', 'git status', 'git diff', '临时目录', '.regression-backup/', '对比完删除备份', '全量测试留给', '只做第 1、2 条', '未验证', '不得声称完成']) {
   check(RULES.includes(phrase), `rules.md is missing "${phrase}"`)
 }
 
@@ -22,6 +23,9 @@ check(skill.body.includes(RULES), 'skill body must include rules.md')
 for (const section of ['## 风险等级', '## 八维审查', '## 按需执行', '## 汇报格式']) {
   check(skill.body.includes(section), `skill body is missing "${section}"`)
 }
+check(skill.body.includes('改动少于 20 行'), 'skill must grade review by change size')
+check(skill.body.includes('默认不做，仅用户明确要求时'), 'skill must default optional sections to off')
+check(skill.body.includes('只写三行'), 'skill report format must be shortened to three lines')
 
 // Plugin registration against a fake context
 const sections = []
