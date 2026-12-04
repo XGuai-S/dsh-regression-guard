@@ -131,10 +131,9 @@ function frontmatterField(text, key) {
 
 export function readSkill() {
   const raw = readFileSync(SKILL_URL, 'utf8')
-  const extra = raw.replace(/^---[\s\S]*?^---\s*$/m, '').trim()
-  const [title, ...rest] = extra.split('\n')
-  // Keep the skill title first, then the shared base rules, then skill-only sections.
-  const body = `${title}\n\n${RULES}\n\n${rest.join('\n').trim()}\n`
+  // The base rules are already in the system prompt on every session.
+  // Return only the skill's own content so the model does not read them twice.
+  const body = raw.replace(/^---[\s\S]*?^---\s*$/m, '').trim() + '\n'
   return {
     name: frontmatterField(raw, 'name'),
     description: frontmatterField(raw, 'description'),

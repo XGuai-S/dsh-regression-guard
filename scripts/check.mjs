@@ -19,7 +19,8 @@ check(skill.name === 'engineering-change-review', `unexpected skill name: ${skil
 check(Boolean(skill.description), 'skill description is empty')
 check(Boolean(skill.whenToUse), 'skill whenToUse is empty')
 check(skill.body.startsWith('# 通用工程变更评审'), 'skill body must start with its title')
-check(skill.body.includes(RULES), 'skill body must include rules.md')
+check(!skill.body.includes(RULES), 'skill body must not duplicate the global rules already in the system prompt')
+check(skill.body.includes('基础流程见系统提示词'), 'skill must point to the system-prompt rules instead of repeating them')
 for (const section of ['## 风险等级', '## 八维审查', '## 按需执行', '## 汇报格式']) {
   check(skill.body.includes(section), `skill body is missing "${section}"`)
 }
