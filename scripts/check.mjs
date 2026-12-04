@@ -21,14 +21,15 @@ check(Boolean(skill.whenToUse), 'skill whenToUse is empty')
 check(skill.body.startsWith('# 通用工程变更评审'), 'skill body must start with its title')
 check(!skill.body.includes(RULES), 'skill body must not duplicate the global rules already in the system prompt')
 check(skill.body.includes('基础流程见系统提示词'), 'skill must point to the system-prompt rules instead of repeating them')
-for (const section of ['## 风险等级', '## 八维审查', '## 按需执行', '## 汇报格式']) {
+for (const section of ['## 风险等级', '## 审查要点（按影响范围）', '## 汇报格式']) {
   check(skill.body.includes(section), `skill body is missing "${section}"`)
 }
-check(skill.body.includes('## 八维审查（按影响范围分级）'), 'skill must grade review by impact scope')
-check(skill.body.includes('判断依据是改动影响范围，不是行数'), 'skill must explicitly reject line-count grading')
-check(skill.body.includes('公共代码、核心链路或新功能'), 'skill must cover all eight dimensions for shared/core/new work')
-check(skill.body.includes('默认不做，仅用户明确要求时'), 'skill must default optional sections to off')
-check(skill.body.includes('只写三行'), 'skill report format must be shortened to three lines')
+for (const dim of ['逻辑漏洞', '边界异常', '异常处理', '性能瓶颈', '内存泄漏', '兼容性', '资源释放', '配置']) {
+  check(skill.body.includes(dim), `skill is missing review dimension "${dim}"`)
+}
+check(!skill.body.includes('## 按需执行'), 'skill must drop the default-off optional section')
+check(skill.body.includes('其他分析仅在用户要求时做'), 'skill must keep optional analysis user-gated')
+check(skill.body.includes('不必逐项写报告'), 'skill must not require verbose per-item reports')
 
 // Plugin registration against a fake context
 const sections = []
